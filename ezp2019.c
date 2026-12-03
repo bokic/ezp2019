@@ -218,7 +218,6 @@ static int ezp2019_reset_device(const ezp2019_dev_t *dev)
 static int ezp2019_wait_ready(const ezp2019_dev_t *dev, const Chip *chip, const volatile bool *abort)
 {
     uint8_t cmd_packet[EZP2019_PACKET_SIZE] = {0, };
-    int res = 0;
     
     int retries = chip->timing_delay ? chip->timing_delay : 100;
 
@@ -239,7 +238,7 @@ static int ezp2019_wait_ready(const ezp2019_dev_t *dev, const Chip *chip, const 
             return EZP2019_ABORTED;
         }
 
-        res = ezp2019_send_command(dev, cmd_packet, result);
+        int res = ezp2019_send_command(dev, cmd_packet, result);
         if (res == 0)
         {
             if ((result[0] & 0x01) == 0)
