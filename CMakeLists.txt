@@ -93,13 +93,29 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 # --- Chip Database Generation ---
 set(CHIP_HEADER "${CMAKE_CURRENT_BINARY_DIR}/ezp2019_chips.h")
+set(CHIP_GEN_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/ezp2019_gen_header.py")
+set(CHIP_GEN_INPUT "${CMAKE_CURRENT_SOURCE_DIR}/ezp2019+.dat")
+
+if(NOT EXISTS "${CHIP_HEADER}" OR "${CHIP_GEN_SCRIPT}" IS_NEWER_THAN "${CHIP_HEADER}" OR "${CHIP_GEN_INPUT}" IS_NEWER_THAN "${CHIP_HEADER}")
+    message(STATUS "Generating ezp2019_chips.h from ezp2019+.dat")
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} "${CHIP_GEN_SCRIPT}"
+                "${CHIP_GEN_INPUT}"
+                -o "${CHIP_HEADER}"
+        RESULT_VARIABLE CHIP_GEN_RESULT
+    )
+    if(NOT CHIP_GEN_RESULT EQUAL 0)
+        message(FATAL_ERROR "Failed to generate ${CHIP_HEADER} (exit code ${CHIP_GEN_RESULT})")
+    endif()
+endif()
+
 add_custom_command(
     OUTPUT "${CHIP_HEADER}"
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/ezp2019_gen_header.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ezp2019+.dat"
+    COMMAND ${Python3_EXECUTABLE} "${CHIP_GEN_SCRIPT}"
+            "${CHIP_GEN_INPUT}"
             -o "${CHIP_HEADER}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ezp2019_gen_header.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ezp2019+.dat"
+    DEPENDS "${CHIP_GEN_SCRIPT}"
+            "${CHIP_GEN_INPUT}"
     COMMENT "Generating ezp2019_chips.h from ezp2019+.dat"
     VERBATIM
 )
