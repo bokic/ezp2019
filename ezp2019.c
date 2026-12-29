@@ -443,7 +443,6 @@ int ezp2019_reset_ic(ezp2019 handle)
 {
     int ret = EZP2019_NO_ERROR;
     ezp2019_dev_t dev = {0};
-    uint8_t tmp[EZP2019_PACKET_SIZE] = {0, };
     int res = 0;
 
     if (handle == NULL)
@@ -457,11 +456,7 @@ int ezp2019_reset_ic(ezp2019 handle)
         return ret;
     }
 
-    uint8_t cmd_packet[EZP2019_PACKET_SIZE] = {0, };
-    prepare_command_packet(cmd_packet, EZP_CMD_RESET, NULL, dev.needs_bswap);
-    cmd_packet[0] = 0x01;
-
-    res = ezp2019_send_command(&dev, cmd_packet, tmp);
+    res = ezp2019_reset_device(&dev);
     if (res)
     {
         ret = res;
