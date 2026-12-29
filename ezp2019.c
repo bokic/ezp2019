@@ -116,6 +116,11 @@ static inline void put_u32(uint8_t *dst, uint32_t val, bool be)
 
 static const Chip *ezp2019_find_ic_by_id(uint32_t chip_id)
 {
+    if (chip_id == 0 || chip_id == EZP2019_INVALID_CHIP_ID)
+    {
+        return NULL;
+    }
+
     for (size_t i = 0; i < ezp2019_num_chips; i++)
     {
         if (ezp2019_chips[i].chip_id == chip_id)
@@ -362,6 +367,11 @@ int ezp2019_connected_ic(ezp2019 handle, uint32_t *chip_id)
     uint8_t data[EZP2019_PACKET_SIZE] = {0, };
     int res = 0;
 
+    if (chip_id)
+    {
+        *chip_id = EZP2019_INVALID_CHIP_ID;
+    }
+
     if (handle == NULL)
     {
         return EZP2019_INVALID_ARGUMENT;
@@ -395,12 +405,30 @@ int ezp2019_connected_ic(ezp2019 handle, uint32_t *chip_id)
         goto release;
     }
 
-    if (chip_id)
+    if (data[0] == 1)
     {
-        *chip_id = (data[1] << 16) | (data[2] << 8) | data[3];
+        uint32_t detected_id = ((uint32_t)data[1] << 16) | ((uint32_t)data[2] << 8) | (uint32_t)data[3];
+        if (detected_id == 0 || detected_id == 0x00FFFFFF)
+        {
+            ret = EZP2019_NO_CHIP;
+        }
+        else if (chip_id)
+        {
+            *chip_id = detected_id;
+        }
+    }
+    else if (data[0] == 2 || data[0] == 3)
+    {
+        ret = EZP2019_NOT_IMPLEMENTED;
+    }
+    else
+    {
+        ret = EZP2019_NO_CHIP;
     }
 
 release:
+    ezp2019_reset_device(&dev);
+
     res = libusb_release_interface(dev.handle, 0);
     if (res && ret == EZP2019_NO_ERROR)
     {
@@ -862,6 +890,7 @@ const char *ezp2019_error_string(int error)
         case EZP2019_COMMAND_ERROR: return "Command error";
         case EZP2019_ABORTED: return "Aborted";
         case EZP2019_NOT_IMPLEMENTED: return "Not implemented";
+        case EZP2019_NO_CHIP: return "No chip detected";
         default: return "Unknown error";
     }
 }

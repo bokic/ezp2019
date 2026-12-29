@@ -85,7 +85,14 @@ int main(int argc, char *argv[])
         const char *chip_name = ezp2019_get_chip_name_by_id(chip_id);
         const char *chip_type = ezp2019_get_chip_type_by_id(chip_id);
 
-        printf("Chip Info: %s %s (%s)\n", manufacturer, chip_name, chip_type);
+        if (manufacturer && chip_name && chip_type)
+        {
+            printf("Chip Info: %s %s (%s)\n", manufacturer, chip_name, chip_type);
+        }
+        else
+        {
+            printf("Chip Info: Unknown SPI Flash (JEDEC ID: 0x%06X)\n", chip_id);
+        }
     }
     else if (strcmp(argv[1], "read_ic") == 0)
     {
