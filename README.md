@@ -99,17 +99,20 @@ By default, most Linux distributions restrict access to USB devices for non-root
 Run the utility from the `build` directory:
 
 ```bash
-./build/ezp2019 <command>
+./build/ezp2019 [-c <chip>] <command> [args]
 ```
 
 ### Available Commands
 
 - `is_connected`: Checks if the EZP2019 programmer is connected.
 - `connected_ic`: Retrieves ID/data from the connected IC.
+- `list_chips [filter]`: Lists supported chips (optionally filtered by name, vendor, type, or JEDEC ID).
 - `read_ic`: Reads the entire contents of the connected IC.
 - `write_ic`: Writes data from stdin to the connected IC.
 - `verify_ic`: Verifies the contents of the connected IC against stdin.
 - `erase_ic`: Erases the connected IC.
+
+Use `-c, --chip <chip>` (by `NAME`, `VENDOR,NAME`, `TYPE,VENDOR,NAME`, or numeric index from `list_chips`) to select EEPROMs without hardware JEDEC IDs or to disambiguate SPI Flash chips that share a JEDEC ID.
 
 ### Example
 Checking if the programmer is connected:
@@ -120,9 +123,17 @@ Checking connected IC info:
 ```bash
 ./build/ezp2019 connected_ic
 ```
-Reading contents of the connected IC and saving to a file:
+Listing supported 24-series EEPROMs:
+```bash
+./build/ezp2019 list_chips 24_EEPROM
+```
+Reading contents of an auto-detected SPI Flash to a file:
 ```bash
 ./build/ezp2019 read_ic > output.bin
+```
+Reading an explicitly selected EEPROM:
+```bash
+./build/ezp2019 -c AT24C256 read_ic > eeprom.bin
 ```
 Writing contents of a file to the connected IC:
 ```bash

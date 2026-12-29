@@ -525,11 +525,129 @@ release:
     return ret;
 }
 
-int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort)
+static int ezp2019_ascii_casecmp(const char *a, const char *b)
+{
+    while (*a && *b)
+    {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca + ('a' - 'A'));
+        if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb + ('a' - 'A'));
+        if (ca != cb) return (int)ca - (int)cb;
+    }
+    unsigned char ca = (unsigned char)*a;
+    unsigned char cb = (unsigned char)*b;
+    if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca + ('a' - 'A'));
+    if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb + ('a' - 'A'));
+    return (int)ca - (int)cb;
+}
+
+static int ezp2019_check_chip_present(ezp2019 handle, const Chip *chip)
 {
     int ret = EZP2019_NO_ERROR;
     ezp2019_dev_t dev = {0};
-    uint32_t chip_id = 0;
+    uint8_t dummy_data[EZP2019_PACKET_SIZE] = {0, };
+    uint8_t data[EZP2019_PACKET_SIZE] = {0, };
+    uint8_t cmd_packet[EZP2019_PACKET_SIZE] = {0, };
+
+    ret = ezp2019_open_claimed(handle, &dev);
+    if (ret != EZP2019_NO_ERROR)
+    {
+        return ret;
+    }
+
+    prepare_command_packet(cmd_packet, EZP_CMD_CONNECT, chip, dev.needs_bswap);
+
+    int res = ezp2019_send_command(&dev, cmd_packet, dummy_data);
+    if (res)
+    {
+        ret = res;
+        goto release;
+    }
+
+    usleep(50000);
+
+    res = ezp2019_send_command(&dev, cmd_packet, data);
+    if (res)
+    {
+        ret = res;
+        goto release;
+    }
+
+    if (data[0] == 0)
+    {
+        ret = EZP2019_NO_CHIP;
+    }
+    else if (data[0] == 1)
+    {
+        uint32_t detected_id = ((uint32_t)data[1] << 16) | ((uint32_t)data[2] << 8) | (uint32_t)data[3];
+        if (detected_id == 0 || detected_id == 0x00FFFFFF)
+        {
+            ret = EZP2019_NO_CHIP;
+        }
+    }
+
+release:
+    ezp2019_reset_device(&dev);
+
+    res = libusb_release_interface(dev.handle, 0);
+    if (res && ret == EZP2019_NO_ERROR)
+    {
+        ret = EZP2019_LIBUSB_ERROR;
+    }
+
+    libusb_close(dev.handle);
+    return ret;
+}
+
+static int ezp2019_resolve_target_chip(ezp2019 handle, size_t chip_index, const Chip **out_chip)
+{
+    if (chip_index == EZP2019_INVALID_CHIP_INDEX)
+    {
+        uint32_t chip_id = 0;
+        int res = ezp2019_connected_ic(handle, &chip_id);
+        if (res != EZP2019_NO_ERROR)
+        {
+            return res;
+        }
+
+        const Chip *chip = ezp2019_find_ic_by_id(chip_id);
+        if (!chip)
+        {
+            return EZP2019_UNKNOWN_CHIP;
+        }
+
+        *out_chip = chip;
+        return EZP2019_NO_ERROR;
+    }
+
+    if (chip_index >= ezp2019_num_chips)
+    {
+        return EZP2019_INVALID_ARGUMENT;
+    }
+
+    const Chip *chip = &ezp2019_chips[chip_index];
+    uint8_t proto = chip->proto_enum_cfg & 0xFF;
+
+    /* EZP2019+ / EZP2023+ skip 0x09 ConnectIC probing for 25_EEPROM / 95_EEPROM (proto >= 3). */
+    if (proto < EZP_PROTO_25_EEPROM)
+    {
+        int res = ezp2019_check_chip_present(handle, chip);
+        if (res != EZP2019_NO_ERROR)
+        {
+            return res;
+        }
+    }
+
+    *out_chip = chip;
+    return EZP2019_NO_ERROR;
+}
+
+int ezp2019_read_chip(ezp2019 handle, size_t chip_index, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort)
+{
+    int ret = EZP2019_NO_ERROR;
+    ezp2019_dev_t dev = {0};
+    const Chip *chip = NULL;
     int res = 0;
 
     if (handle == NULL || fd < 0)
@@ -537,16 +655,10 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
         return EZP2019_INVALID_ARGUMENT;
     }
 
-    res = ezp2019_connected_ic(handle, &chip_id);
+    res = ezp2019_resolve_target_chip(handle, chip_index, &chip);
     if (res)
     {
         return res;
-    }
-
-    const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip)
-    {
-        return EZP2019_UNKNOWN_CHIP;
     }
 
     size_t size = chip->size;
@@ -678,21 +790,22 @@ release:
     return ret;
 }
 
+int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort)
+{
+    return ezp2019_read_chip(handle, EZP2019_INVALID_CHIP_INDEX, fd, callback, context, abort);
+}
 
-int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort)
+int ezp2019_write_chip(ezp2019 handle, size_t chip_index, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort)
 {
     int ret = EZP2019_NO_ERROR;
     ezp2019_dev_t dev = {0};
-    uint32_t chip_id = 0;
+    const Chip *chip = NULL;
     int res = 0;
 
     if (handle == NULL || fd < 0) return EZP2019_INVALID_ARGUMENT;
 
-    res = ezp2019_connected_ic(handle, &chip_id);
+    res = ezp2019_resolve_target_chip(handle, chip_index, &chip);
     if (res) return res;
-
-    const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip) return EZP2019_UNKNOWN_CHIP;
 
     size_t size = chip->size;
 
@@ -779,22 +892,24 @@ release:
     return ret;
 }
 
-int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort, bool *is_matched)
+int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort)
+{
+    return ezp2019_write_chip(handle, EZP2019_INVALID_CHIP_INDEX, fd, callback, context, abort);
+}
+
+int ezp2019_verify_chip(ezp2019 handle, size_t chip_index, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort, bool *is_matched)
 {
     int ret = EZP2019_NO_ERROR;
     ezp2019_dev_t dev = {0};
-    uint32_t chip_id = 0;
+    const Chip *chip = NULL;
     int res = 0;
 
     if (handle == NULL || fd < 0 || is_matched == NULL) return EZP2019_INVALID_ARGUMENT;
 
     *is_matched = true;
 
-    res = ezp2019_connected_ic(handle, &chip_id);
+    res = ezp2019_resolve_target_chip(handle, chip_index, &chip);
     if (res) return res;
-
-    const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip) return EZP2019_UNKNOWN_CHIP;
 
     size_t size = chip->size;
 
@@ -891,20 +1006,22 @@ release:
     return ret;
 }
 
-int ezp2019_erase_ic(ezp2019 handle, const volatile bool *abort)
+int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort, bool *is_matched)
+{
+    return ezp2019_verify_chip(handle, EZP2019_INVALID_CHIP_INDEX, fd, callback, context, abort, is_matched);
+}
+
+int ezp2019_erase_chip(ezp2019 handle, size_t chip_index, const volatile bool *abort)
 {
     int ret = EZP2019_NO_ERROR;
     ezp2019_dev_t dev = {0};
-    uint32_t chip_id = 0;
+    const Chip *chip = NULL;
     int res = 0;
 
     if (handle == NULL) return EZP2019_INVALID_ARGUMENT;
 
-    res = ezp2019_connected_ic(handle, &chip_id);
+    res = ezp2019_resolve_target_chip(handle, chip_index, &chip);
     if (res) return res;
-
-    const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip) return EZP2019_UNKNOWN_CHIP;
 
     ret = ezp2019_open_claimed(handle, &dev);
     if (ret != EZP2019_NO_ERROR) return ret;
@@ -967,6 +1084,11 @@ release:
     return ret;
 }
 
+int ezp2019_erase_ic(ezp2019 handle, const volatile bool *abort)
+{
+    return ezp2019_erase_chip(handle, EZP2019_INVALID_CHIP_INDEX, abort);
+}
+
 const char *ezp2019_error_string(int error)
 {
     switch (error)
@@ -990,6 +1112,33 @@ const char *ezp2019_error_string(int error)
 size_t ezp2019_get_num_chips(void)
 {
     return ezp2019_num_chips;
+}
+
+size_t ezp2019_find_chip_index(const char *chip_type, const char *manufacturer, const char *chip_name)
+{
+    if (!chip_name || !chip_name[0])
+    {
+        return EZP2019_INVALID_CHIP_INDEX;
+    }
+
+    for (size_t i = 0; i < ezp2019_num_chips; i++)
+    {
+        const Chip *chip = &ezp2019_chips[i];
+        if (chip_type && chip_type[0] && ezp2019_ascii_casecmp(chip->chip_type, chip_type) != 0)
+        {
+            continue;
+        }
+        if (manufacturer && manufacturer[0] && ezp2019_ascii_casecmp(chip->manufacturer, manufacturer) != 0)
+        {
+            continue;
+        }
+        if (ezp2019_ascii_casecmp(chip->chip_name, chip_name) == 0)
+        {
+            return i;
+        }
+    }
+
+    return EZP2019_INVALID_CHIP_INDEX;
 }
 
 uint32_t ezp2019_get_ic_id(size_t index)
@@ -1049,4 +1198,52 @@ uint32_t ezp2019_get_chip_flags_by_id(uint32_t chip_id)
 {
     const Chip *chip = ezp2019_find_ic_by_id(chip_id);
     return chip ? chip->flags : 0;
+}
+
+const char *ezp2019_get_chip_type_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return NULL;
+    return ezp2019_chips[index].chip_type;
+}
+
+const char *ezp2019_get_manufacturer_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return NULL;
+    return ezp2019_chips[index].manufacturer;
+}
+
+const char *ezp2019_get_chip_name_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return NULL;
+    return ezp2019_chips[index].chip_name;
+}
+
+uint32_t ezp2019_get_chip_size_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return 0;
+    return ezp2019_chips[index].size;
+}
+
+uint16_t ezp2019_get_chip_pagesize_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return 0;
+    return ezp2019_chips[index].pagesize;
+}
+
+uint16_t ezp2019_get_chip_protocol_enum_cfg_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return 0;
+    return ezp2019_chips[index].proto_enum_cfg;
+}
+
+uint16_t ezp2019_get_chip_timing_delay_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return 0;
+    return ezp2019_chips[index].timing_delay;
+}
+
+uint32_t ezp2019_get_chip_flags_by_index(size_t index)
+{
+    if (index >= ezp2019_num_chips) return 0;
+    return ezp2019_chips[index].flags;
 }

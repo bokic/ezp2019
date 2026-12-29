@@ -39,7 +39,8 @@ typedef enum {
     EZP2019_OUT_OF_MEMORY,
 } ezp2019_error_t;
 
-#define EZP2019_INVALID_CHIP_ID UINT32_MAX
+#define EZP2019_INVALID_CHIP_ID    UINT32_MAX
+#define EZP2019_INVALID_CHIP_INDEX SIZE_MAX
 
 /* Context & handle definitions */
 struct libusb_context;
@@ -57,8 +58,15 @@ EZP2019_API int ezp2019_write_ic(ezp2019_handle_t handle, int fd, ezp2019_callba
 EZP2019_API int ezp2019_verify_ic(ezp2019_handle_t handle, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort_flag, bool *is_matched);
 EZP2019_API int ezp2019_erase_ic(ezp2019_handle_t handle, const volatile bool *abort_flag);
 
+/* Explicit Chip-Index Operations (use EZP2019_INVALID_CHIP_INDEX for JEDEC auto-detection) */
+EZP2019_API int ezp2019_read_chip(ezp2019_handle_t handle, size_t chip_index, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort_flag);
+EZP2019_API int ezp2019_write_chip(ezp2019_handle_t handle, size_t chip_index, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort_flag);
+EZP2019_API int ezp2019_verify_chip(ezp2019_handle_t handle, size_t chip_index, int fd, ezp2019_callback_t callback, void *context, const volatile bool *abort_flag, bool *is_matched);
+EZP2019_API int ezp2019_erase_chip(ezp2019_handle_t handle, size_t chip_index, const volatile bool *abort_flag);
+
 EZP2019_API const char *ezp2019_error_string(int error);
 EZP2019_API size_t      ezp2019_get_num_chips(void);
+EZP2019_API size_t      ezp2019_find_chip_index(const char *chip_type, const char *manufacturer, const char *chip_name);
 EZP2019_API uint32_t    ezp2019_get_ic_id(size_t index);
 EZP2019_API const char *ezp2019_get_manufacturer_by_id(uint32_t chip_id);
 EZP2019_API const char *ezp2019_get_chip_name_by_id(uint32_t chip_id);
@@ -69,6 +77,14 @@ EZP2019_API uint16_t    ezp2019_get_chip_protocol_enum_cfg_by_id(uint32_t chip_i
 EZP2019_API uint16_t    ezp2019_get_chip_timing_delay_by_id(uint32_t chip_id);
 EZP2019_API uint16_t    ezp2019_get_chip_timeout_retries_by_id(uint32_t chip_id);
 EZP2019_API uint32_t    ezp2019_get_chip_flags_by_id(uint32_t chip_id);
+EZP2019_API const char *ezp2019_get_manufacturer_by_index(size_t index);
+EZP2019_API const char *ezp2019_get_chip_name_by_index(size_t index);
+EZP2019_API const char *ezp2019_get_chip_type_by_index(size_t index);
+EZP2019_API uint32_t    ezp2019_get_chip_size_by_index(size_t index);
+EZP2019_API uint16_t    ezp2019_get_chip_pagesize_by_index(size_t index);
+EZP2019_API uint16_t    ezp2019_get_chip_protocol_enum_cfg_by_index(size_t index);
+EZP2019_API uint16_t    ezp2019_get_chip_timing_delay_by_index(size_t index);
+EZP2019_API uint32_t    ezp2019_get_chip_flags_by_index(size_t index);
 
 #ifdef __cplusplus
 }
