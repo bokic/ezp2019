@@ -189,11 +189,11 @@ sudo docker run -it --privileged ezp2019 sh
 
 ### Chip Database Generator
 
-The project includes a Python script to convert the binary `ezp2019+.dat` chip database into a C header file (`ezp2019_chips.h`). This is useful for updating the list of supported devices.
+The project includes a Python script to merge `ezp2019.dat`, `ezp2019+.dat`, and `ezp2023+.dat` into a unified C header file (`ezp2019_chips.h`). This is useful for updating the list of supported devices.
 
 **Usage:**
 ```bash
-python3 ezp2019_gen_header.py ezp2019+.dat -o ezp2019_chips.h
+python3 ezp2019_gen_header.py ezp2019.dat ezp2019+.dat ezp2023+.dat -o ezp2019_chips.h
 ```
 
 ## License
