@@ -759,7 +759,7 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
         if (abort && *abort) { ret = EZP2019_ABORTED; free(ic_data); free(file_data); goto release; }
         
         memset(ic_data, 0, chunk_buf_size);
-        memset(file_data, 0, chunk_buf_size);
+        memset(file_data, 0xFF, chunk_buf_size);
         int readed = 0;
         size_t remaining = size - offset;
         size_t chunk = (remaining < read_chunk) ? remaining : read_chunk;
@@ -771,10 +771,25 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
         if (res || readed <= 0) { ret = EZP2019_LIBUSB_ERROR; free(ic_data); free(file_data); goto release; }
         
         size_t valid = ((size_t)readed < remaining) ? (size_t)readed : remaining;
-        ssize_t n = read(fd, file_data, valid);
-        if (n < (ssize_t)valid)
+        size_t read_total = 0;
+        while (read_total < valid)
         {
-            memset(file_data + (n > 0 ? n : 0), 0xFF, valid - (n > 0 ? n : 0));
+            ssize_t n = read(fd, file_data + read_total, valid - read_total);
+            if (n < 0)
+            {
+                if (errno == EINTR)
+                {
+                    if (abort && *abort) { ret = EZP2019_ABORTED; free(ic_data); free(file_data); goto release; }
+                    continue;
+                }
+                ret = EZP2019_LIBUSB_ERROR;
+                fprintf(stderr, "Error while reading from file descriptor: %s\n", strerror(errno));
+                free(ic_data);
+                free(file_data);
+                goto release;
+            }
+            if (n == 0) break;
+            read_total += (size_t)n;
         }
 
         if (memcmp(ic_data, file_data, valid) != 0)
