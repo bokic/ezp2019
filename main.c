@@ -60,18 +60,64 @@ static bool ascii_strcasestr(const char *haystack, const char *needle)
 
 static void print_usage(const char *prog)
 {
-    fprintf(stderr, "Usage: %s [-c <chip>] <command> [args]\n", prog);
+    fprintf(stderr, "Usage: %s [-c <chip>] [-s <speed>] <command> [args]\n", prog);
     fprintf(stderr, "Options:\n");
-    fprintf(stderr, "  -c, --chip <chip>  Select IC by NAME, VENDOR,NAME, TYPE,VENDOR,NAME, or index\n");
-    fprintf(stderr, "  -h, --help         Show this help message\n");
+    fprintf(stderr, "  -c, --chip <chip>    Select IC by NAME, VENDOR,NAME, TYPE,VENDOR,NAME, or index\n");
+    fprintf(stderr, "  -s, --speed <speed>  Set SPI clock: 12MHz (default), 6MHz, 3MHz, 1.5MHz, 750kHz, 375kHz\n");
+    fprintf(stderr, "  -h, --help           Show this help message\n");
     fprintf(stderr, "Commands:\n");
-    fprintf(stderr, "  is_connected       Check if the programmer is connected\n");
-    fprintf(stderr, "  connected_ic       Get information about the connected IC\n");
-    fprintf(stderr, "  list_chips [flt]   List supported chips (optional substring/ID filter)\n");
-    fprintf(stderr, "  read_ic            Read data from the IC to stdout\n");
-    fprintf(stderr, "  write_ic           Write data from stdin to the IC\n");
-    fprintf(stderr, "  verify_ic          Verify IC data against stdin\n");
-    fprintf(stderr, "  erase_ic           Erase the IC\n");
+    fprintf(stderr, "  is_connected         Check if the programmer is connected\n");
+    fprintf(stderr, "  connected_ic         Get information about the connected IC\n");
+    fprintf(stderr, "  list_chips [flt]     List supported chips (optional substring/ID filter)\n");
+    fprintf(stderr, "  read_ic              Read data from the IC to stdout\n");
+    fprintf(stderr, "  write_ic             Write data from stdin to the IC\n");
+    fprintf(stderr, "  verify_ic            Verify IC data against stdin\n");
+    fprintf(stderr, "  erase_ic             Erase the IC\n");
+}
+
+static bool parse_speed_spec(const char *spec, ezp2019_speed_t *out_speed)
+{
+    if (!spec || !spec[0] || !out_speed) return false;
+
+    static const struct {
+        const char *name;
+        ezp2019_speed_t speed;
+    } map[] = {
+        { "12m",      EZP2019_SPEED_12MHZ  },
+        { "12mhz",    EZP2019_SPEED_12MHZ  },
+        { "0",        EZP2019_SPEED_12MHZ  },
+        { "6m",       EZP2019_SPEED_6MHZ   },
+        { "6mhz",     EZP2019_SPEED_6MHZ   },
+        { "1",        EZP2019_SPEED_6MHZ   },
+        { "3m",       EZP2019_SPEED_3MHZ   },
+        { "3mhz",     EZP2019_SPEED_3MHZ   },
+        { "2",        EZP2019_SPEED_3MHZ   },
+        { "1.5m",     EZP2019_SPEED_1_5MHZ },
+        { "1.5mhz",   EZP2019_SPEED_1_5MHZ },
+        { "1500k",    EZP2019_SPEED_1_5MHZ },
+        { "1500khz",  EZP2019_SPEED_1_5MHZ },
+        { "3",        EZP2019_SPEED_1_5MHZ },
+        { "750k",     EZP2019_SPEED_750KHZ },
+        { "750khz",   EZP2019_SPEED_750KHZ },
+        { "0.75m",    EZP2019_SPEED_750KHZ },
+        { "0.75mhz",  EZP2019_SPEED_750KHZ },
+        { "4",        EZP2019_SPEED_750KHZ },
+        { "375k",     EZP2019_SPEED_375KHZ },
+        { "375khz",   EZP2019_SPEED_375KHZ },
+        { "0.375m",   EZP2019_SPEED_375KHZ },
+        { "0.375mhz", EZP2019_SPEED_375KHZ },
+        { "5",        EZP2019_SPEED_375KHZ },
+    };
+
+    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+    {
+        if (ascii_casecmp(spec, map[i].name) == 0)
+        {
+            *out_speed = map[i].speed;
+            return true;
+        }
+    }
+    return false;
 }
 
 static int cmd_list_chips(const char *filter)
@@ -190,6 +236,7 @@ int main(int argc, char *argv[])
 {
     int ret = EXIT_SUCCESS;
     const char *chip_spec = NULL;
+    const char *speed_spec = NULL;
     const char *cmd = NULL;
     const char *cmd_arg = NULL;
 
@@ -214,6 +261,19 @@ int main(int argc, char *argv[])
         else if (strncmp(argv[i], "--chip=", 7) == 0)
         {
             chip_spec = argv[i] + 7;
+        }
+        else if (strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--speed") == 0)
+        {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "Option %s requires an argument.\n", argv[i]);
+                return EXIT_FAILURE;
+            }
+            speed_spec = argv[++i];
+        }
+        else if (strncmp(argv[i], "--speed=", 8) == 0)
+        {
+            speed_spec = argv[i] + 8;
         }
         else if (argv[i][0] == '-')
         {
@@ -268,12 +328,31 @@ int main(int argc, char *argv[])
                 ezp2019_get_chip_size_by_index(selected_chip));
     }
 
+    ezp2019_speed_t selected_speed = EZP2019_SPEED_12MHZ;
+    if (speed_spec != NULL && !parse_speed_spec(speed_spec, &selected_speed))
+    {
+        fprintf(stderr, "Invalid speed '%s'. Supported: 12MHz, 6MHz, 3MHz, 1.5MHz, 750kHz, 375kHz\n", speed_spec);
+        return EXIT_FAILURE;
+    }
+
     ezp2019 handle = NULL;
     int res = ezp2019_init(&handle);
     if (res)
     {
         fprintf(stderr, "Failed to initialize EZP2019\n");
         return EXIT_FAILURE;
+    }
+
+    if (speed_spec != NULL)
+    {
+        res = ezp2019_set_speed(handle, selected_speed);
+        if (res)
+        {
+            fprintf(stderr, "Failed to set SPI speed. Error: %s\n", ezp2019_error_string(res));
+            ret = EXIT_FAILURE;
+            goto exit;
+        }
+        fprintf(stderr, "SPI Speed: %s\n", ezp2019_speed_string(selected_speed));
     }
 
     if (strcmp(cmd, "is_connected") == 0)

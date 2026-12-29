@@ -99,7 +99,7 @@ By default, most Linux distributions restrict access to USB devices for non-root
 Run the utility from the `build` directory:
 
 ```bash
-./build/ezp2019 [-c <chip>] <command> [args]
+./build/ezp2019 [-c <chip>] [-s <speed>] <command> [args]
 ```
 
 ### Available Commands
@@ -113,6 +113,8 @@ Run the utility from the `build` directory:
 - `erase_ic`: Erases the connected IC.
 
 Use `-c, --chip <chip>` (by `NAME`, `VENDOR,NAME`, `TYPE,VENDOR,NAME`, or numeric index from `list_chips`) to select EEPROMs without hardware JEDEC IDs or to disambiguate SPI Flash chips that share a JEDEC ID.
+
+Use `-s, --speed <speed>` (`12MHz` default, `6MHz`, `3MHz`, `1.5MHz`, `750kHz`, `375kHz`) to lower the SPI clock for long leads or in-circuit (`ISP`) programming (`1.5MHz`–`375kHz` require `EZP2019+` / `EZP2023+`).
 
 ### Example
 Checking if the programmer is connected:
@@ -134,6 +136,10 @@ Reading contents of an auto-detected SPI Flash to a file:
 Reading an explicitly selected EEPROM:
 ```bash
 ./build/ezp2019 -c AT24C256 read_ic > eeprom.bin
+```
+Reading an SPI Flash at a slower clock (e.g. for ISP):
+```bash
+./build/ezp2019 -s 750kHz read_ic > output.bin
 ```
 Writing contents of a file to the connected IC:
 ```bash

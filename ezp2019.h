@@ -42,14 +42,26 @@ typedef enum {
 #define EZP2019_INVALID_CHIP_ID    UINT32_MAX
 #define EZP2019_INVALID_CHIP_INDEX SIZE_MAX
 
+typedef enum {
+    EZP2019_SPEED_12MHZ  = 0, /* Supported on EZP2019, EZP2019+, EZP2023+ (default) */
+    EZP2019_SPEED_6MHZ   = 1, /* Supported on EZP2019, EZP2019+, EZP2023+ */
+    EZP2019_SPEED_3MHZ   = 2, /* Supported on EZP2019, EZP2019+, EZP2023+ */
+    EZP2019_SPEED_1_5MHZ = 3, /* Supported on EZP2019+, EZP2023+ */
+    EZP2019_SPEED_750KHZ = 4, /* Supported on EZP2019+, EZP2023+ */
+    EZP2019_SPEED_375KHZ = 5, /* Supported on EZP2019+, EZP2023+ */
+} ezp2019_speed_t;
+
 /* Context & handle definitions */
-struct libusb_context;
-typedef struct libusb_context* ezp2019_handle_t;
+struct ezp2019_context;
+typedef struct ezp2019_context* ezp2019_handle_t;
 typedef ezp2019_handle_t ezp2019;
 
 /* Core Library Functions */
 EZP2019_API int ezp2019_init(ezp2019_handle_t *handle);
 EZP2019_API int ezp2019_exit(ezp2019_handle_t handle);
+EZP2019_API int ezp2019_set_speed(ezp2019_handle_t handle, ezp2019_speed_t speed);
+EZP2019_API int ezp2019_get_speed(ezp2019_handle_t handle, ezp2019_speed_t *speed);
+EZP2019_API const char *ezp2019_speed_string(ezp2019_speed_t speed);
 EZP2019_API int ezp2019_is_connected(ezp2019_handle_t handle, bool *connected);
 EZP2019_API int ezp2019_connected_ic(ezp2019_handle_t handle, uint32_t *chip_id);
 EZP2019_API int ezp2019_reset_ic(ezp2019_handle_t handle);

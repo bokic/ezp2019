@@ -192,7 +192,19 @@ static const Chip *ezp2019_find_ic_by_id(uint32_t chip_id)
     return NULL;
 }
 
-static void prepare_command_packet(uint8_t packet[EZP2019_PACKET_SIZE], uint8_t command_id, const Chip *chip, bool needs_bswap)
+struct ezp2019_context {
+    libusb_context *usb_ctx;
+    ezp2019_speed_t speed;
+};
+
+_Static_assert(EZP2019_SPEED_12MHZ  == EZP_SPEED_12MHZ,  "Speed enum mismatch");
+_Static_assert(EZP2019_SPEED_6MHZ   == EZP_SPEED_6MHZ,   "Speed enum mismatch");
+_Static_assert(EZP2019_SPEED_3MHZ   == EZP_SPEED_3MHZ,   "Speed enum mismatch");
+_Static_assert(EZP2019_SPEED_1_5MHZ == EZP_SPEED_1_5MHZ, "Speed enum mismatch");
+_Static_assert(EZP2019_SPEED_750KHZ == EZP_SPEED_750KHZ, "Speed enum mismatch");
+_Static_assert(EZP2019_SPEED_375KHZ == EZP_SPEED_375KHZ, "Speed enum mismatch");
+
+static void prepare_command_packet(uint8_t packet[EZP2019_PACKET_SIZE], uint8_t command_id, const Chip *chip, uint8_t speed, bool needs_bswap)
 {
     memset(packet, 0, EZP2019_PACKET_SIZE);
     packet[1] = command_id;
@@ -201,7 +213,6 @@ static void prepare_command_packet(uint8_t packet[EZP2019_PACKET_SIZE], uint8_t 
     {
         uint8_t proto = chip->proto_enum_cfg & 0xFF;
         uint8_t voltage_flag = (chip->flags >> 24) & 0xFF;
-        uint8_t speed = EZP_SPEED_12MHZ;
 
         packet[2] = proto;
         packet[3] = (chip->proto_enum_cfg >> 8) & 0xFF;
@@ -225,6 +236,10 @@ static void prepare_command_packet(uint8_t packet[EZP2019_PACKET_SIZE], uint8_t 
         }
 
         packet[28] = voltage_flag;
+    }
+    else if (command_id == EZP_CMD_CONNECT)
+    {
+        packet[16] = speed;
     }
 }
 
@@ -265,12 +280,12 @@ static int ezp2019_trigger_transfer(const ezp2019_dev_t *dev, uint32_t address, 
     return ezp2019_send_command(dev, cmd_packet, read_mode ? result : NULL);
 }
 
-static int ezp2019_setup_operation(const ezp2019_dev_t *dev, const Chip *chip)
+static int ezp2019_setup_operation(const ezp2019_dev_t *dev, const Chip *chip, uint8_t speed)
 {
     uint8_t cmd_packet[EZP2019_PACKET_SIZE] = {0, };
     uint8_t tmp[EZP2019_PACKET_SIZE] = {0, };
 
-    prepare_command_packet(cmd_packet, EZP_CMD_READ_SPI, chip, dev->needs_bswap);
+    prepare_command_packet(cmd_packet, EZP_CMD_READ_SPI, chip, speed, dev->needs_bswap);
     return ezp2019_send_command(dev, cmd_packet, tmp);
 }
 
@@ -327,20 +342,26 @@ static int ezp2019_wait_ready(const ezp2019_dev_t *dev, const Chip *chip, const 
 
 int ezp2019_init(ezp2019 *handle)
 {
-    libusb_context *m_ctx = NULL;
-
     if (handle == NULL)
     {
         return EZP2019_INVALID_ARGUMENT;
     }
 
-    int res = libusb_init(&m_ctx);
+    struct ezp2019_context *ctx = calloc(1, sizeof(*ctx));
+    if (!ctx)
+    {
+        return EZP2019_OUT_OF_MEMORY;
+    }
+
+    int res = libusb_init(&ctx->usb_ctx);
     if (res)
     {
+        free(ctx);
         return EZP2019_LIBUSB_ERROR;
     }
 
-    *handle = m_ctx;
+    ctx->speed = EZP2019_SPEED_12MHZ;
+    *handle = ctx;
 
     return EZP2019_NO_ERROR;
 }
@@ -352,9 +373,46 @@ int ezp2019_exit(ezp2019 handle)
         return EZP2019_INVALID_ARGUMENT;
     }
 
-    libusb_exit(handle);
+    libusb_exit(handle->usb_ctx);
+    free(handle);
 
     return EZP2019_NO_ERROR;
+}
+
+int ezp2019_set_speed(ezp2019 handle, ezp2019_speed_t speed)
+{
+    if (handle == NULL || (unsigned int)speed > (unsigned int)EZP2019_SPEED_375KHZ)
+    {
+        return EZP2019_INVALID_ARGUMENT;
+    }
+
+    handle->speed = speed;
+    return EZP2019_NO_ERROR;
+}
+
+int ezp2019_get_speed(ezp2019 handle, ezp2019_speed_t *speed)
+{
+    if (handle == NULL || speed == NULL)
+    {
+        return EZP2019_INVALID_ARGUMENT;
+    }
+
+    *speed = handle->speed;
+    return EZP2019_NO_ERROR;
+}
+
+const char *ezp2019_speed_string(ezp2019_speed_t speed)
+{
+    switch (speed)
+    {
+        case EZP2019_SPEED_12MHZ:  return "12 MHz";
+        case EZP2019_SPEED_6MHZ:   return "6 MHz";
+        case EZP2019_SPEED_3MHZ:   return "3 MHz";
+        case EZP2019_SPEED_1_5MHZ: return "1.5 MHz";
+        case EZP2019_SPEED_750KHZ: return "750 kHz";
+        case EZP2019_SPEED_375KHZ: return "375 kHz";
+        default:                   return "Unknown speed";
+    }
 }
 
 int ezp2019_is_connected(ezp2019 handle, bool *connected)
@@ -368,7 +426,7 @@ int ezp2019_is_connected(ezp2019 handle, bool *connected)
         return EZP2019_INVALID_ARGUMENT;
     }
 
-    dev = ezp2019_open_device(handle, &permission_denied);
+    dev = ezp2019_open_device(handle->usb_ctx, &permission_denied);
     if (dev)
     {
         libusb_close(dev); dev = NULL;
@@ -391,7 +449,7 @@ static int ezp2019_open_claimed(ezp2019 handle, ezp2019_dev_t *dev)
 {
     bool permission_denied = false;
     memset(dev, 0, sizeof(*dev));
-    dev->handle = ezp2019_open_device(handle, &permission_denied);
+    dev->handle = ezp2019_open_device(handle->usb_ctx, &permission_denied);
     if (!dev->handle)
     {
         return permission_denied ? EZP2019_LIBUSB_PERMISSION_DENIED : EZP2019_NOT_CONNECTED;
@@ -435,7 +493,7 @@ int ezp2019_connected_ic(ezp2019 handle, uint32_t *chip_id)
     }
 
     uint8_t cmd_packet[EZP2019_PACKET_SIZE] = {0, };
-    prepare_command_packet(cmd_packet, EZP_CMD_CONNECT, NULL, dev.needs_bswap);
+    prepare_command_packet(cmd_packet, EZP_CMD_CONNECT, NULL, (uint8_t)handle->speed, dev.needs_bswap);
 
     // Issue Connect command twice: the first time to initialize/wake the SPI lines,
     // and the second time to read the stable JEDEC ID.
@@ -556,7 +614,7 @@ static int ezp2019_check_chip_present(ezp2019 handle, const Chip *chip)
         return ret;
     }
 
-    prepare_command_packet(cmd_packet, EZP_CMD_CONNECT, chip, dev.needs_bswap);
+    prepare_command_packet(cmd_packet, EZP_CMD_CONNECT, chip, (uint8_t)handle->speed, dev.needs_bswap);
 
     int res = ezp2019_send_command(&dev, cmd_packet, dummy_data);
     if (res)
@@ -672,7 +730,7 @@ int ezp2019_read_chip(ezp2019 handle, size_t chip_index, int fd, ezp2019_callbac
     ezp2019_reset_device(&dev);
     usleep(100000);
 
-    res = ezp2019_setup_operation(&dev, chip);
+    res = ezp2019_setup_operation(&dev, chip, (uint8_t)handle->speed);
     if (res)
     {
         ret = res;
@@ -815,7 +873,7 @@ int ezp2019_write_chip(ezp2019 handle, size_t chip_index, int fd, ezp2019_callba
     ezp2019_reset_device(&dev);
     usleep(100000);
 
-    res = ezp2019_setup_operation(&dev, chip);
+    res = ezp2019_setup_operation(&dev, chip, (uint8_t)handle->speed);
     if (res) { ret = res; goto release; }
 
     if (size > 0x1000000)
@@ -919,7 +977,7 @@ int ezp2019_verify_chip(ezp2019 handle, size_t chip_index, int fd, ezp2019_callb
     ezp2019_reset_device(&dev);
     usleep(100000);
 
-    res = ezp2019_setup_operation(&dev, chip);
+    res = ezp2019_setup_operation(&dev, chip, (uint8_t)handle->speed);
     if (res) { ret = res; goto release; }
 
     if (size > 0x1000000)
@@ -1029,7 +1087,7 @@ int ezp2019_erase_chip(ezp2019 handle, size_t chip_index, const volatile bool *a
     ezp2019_reset_device(&dev);
     usleep(100000);
 
-    res = ezp2019_setup_operation(&dev, chip);
+    res = ezp2019_setup_operation(&dev, chip, (uint8_t)handle->speed);
     if (res) { ret = res; goto release; }
 
     uint8_t proto = chip->proto_enum_cfg & 0xFF;
