@@ -949,12 +949,6 @@ uint16_t ezp2019_get_chip_protocol_enum_cfg_by_id(uint32_t chip_id)
     return chip ? chip->proto_enum_cfg : 0;
 }
 
-uint16_t ezp2019_get_chip_protocol_variant_by_id(uint32_t chip_id)
-{
-    const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    return chip ? chip->protocol_variant : 0;
-}
-
 uint16_t ezp2019_get_chip_timing_delay_by_id(uint32_t chip_id)
 {
     const Chip *chip = ezp2019_find_ic_by_id(chip_id);
@@ -964,11 +958,6 @@ uint16_t ezp2019_get_chip_timing_delay_by_id(uint32_t chip_id)
 uint16_t ezp2019_get_chip_timeout_retries_by_id(uint32_t chip_id)
 {
     return ezp2019_get_chip_timing_delay_by_id(chip_id);
-}
-
-uint16_t ezp2019_get_chip_unknown_delay_by_id(uint32_t chip_id)
-{
-    return ezp2019_get_chip_protocol_variant_by_id(chip_id);
 }
 
 uint32_t ezp2019_get_chip_flags_by_id(uint32_t chip_id)
