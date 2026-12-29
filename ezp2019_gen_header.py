@@ -98,11 +98,11 @@ def generate_header(input_bin, output_header):
         f.write("#include <stdint.h>\n")
         f.write("#include <stddef.h>\n\n")
 
-        f.write("#define EZP_PROTO_NONE           0x00\n")
-        f.write("#define EZP_PROTO_SPI            0x01\n")
-        f.write("#define EZP_PROTO_I2C            0x02\n")
-        f.write("#define EZP_PROTO_MICROWIRE      0x03\n")
-        f.write("#define EZP_PROTO_SPI_4BYTE      0x06\n\n")
+        f.write("#define EZP_PROTO_SPI_FLASH      0x00\n")
+        f.write("#define EZP_PROTO_24_EEPROM      0x01\n")
+        f.write("#define EZP_PROTO_93_EEPROM      0x02\n")
+        f.write("#define EZP_PROTO_25_EEPROM      0x03\n")
+        f.write("#define EZP_PROTO_95_EEPROM      0x04\n\n")
 
         f.write("#define EZP_CFG_NONE             0x00\n")
         f.write("#define EZP_CFG_QUAD_SPI         0x01\n")

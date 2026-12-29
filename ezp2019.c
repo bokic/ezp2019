@@ -648,7 +648,7 @@ int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *
     }
     free(data);
 
-    if ((chip->proto_enum_cfg & 0xFF) == EZP_PROTO_SPI)
+    if ((chip->proto_enum_cfg & 0xFF) == EZP_PROTO_24_EEPROM)
     {
         usleep(100000);
     }
@@ -785,7 +785,7 @@ int ezp2019_erase_ic(ezp2019 handle, const volatile bool *abort)
     erase_packet[0] = 0x01;
     erase_packet[1] = 0x02;
 
-    if (proto == EZP_PROTO_NONE)
+    if (proto == EZP_PROTO_SPI_FLASH)
     {
         put_u16(&erase_packet[0x1A], 0x8000, dev.needs_bswap);
         res = ezp2019_send_command(&dev, erase_packet, NULL);
@@ -793,7 +793,7 @@ int ezp2019_erase_ic(ezp2019 handle, const volatile bool *abort)
 
         ret = ezp2019_wait_ready(&dev, chip, abort);
     }
-    else if (proto == EZP_PROTO_SPI)
+    else if (proto == EZP_PROTO_24_EEPROM || proto == EZP_PROTO_25_EEPROM || proto == EZP_PROTO_95_EEPROM)
     {
         size_t step = chip->pagesize ? chip->pagesize : EZP2019_READ_SIZE;
         for (uint32_t addr = 0; addr < chip->size; addr += (uint32_t)step)
@@ -808,11 +808,15 @@ int ezp2019_erase_ic(ezp2019 handle, const volatile bool *abort)
             if (res) { ret = res; goto release; }
         }
     }
-    else if (proto == EZP_PROTO_I2C)
+    else if (proto == EZP_PROTO_93_EEPROM)
     {
         put_u16(&erase_packet[0x1A], chip->timing_delay, dev.needs_bswap);
         res = ezp2019_send_command(&dev, erase_packet, NULL);
         if (res) { ret = res; goto release; }
+    }
+    else
+    {
+        ret = EZP2019_NOT_IMPLEMENTED;
     }
 
 release:
