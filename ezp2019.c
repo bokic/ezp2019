@@ -8,7 +8,6 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 
@@ -342,7 +341,6 @@ static int ezp2019_open_claimed(ezp2019 handle, ezp2019_dev_t *dev)
     int res = libusb_claim_interface(dev->handle, 0);
     if (res)
     {
-        fprintf(stderr, "Error while claiming interface: %s\n", libusb_strerror(res));
         libusb_close(dev->handle);
         dev->handle = NULL;
         return EZP2019_LIBUSB_ERROR;
@@ -451,7 +449,6 @@ int ezp2019_reset_ic(ezp2019 handle)
     if (res)
     {
         ret = res;
-        fprintf(stderr, "Error while sending reset command: %s\n", ezp2019_error_string(res));
         goto release;
     }
 
@@ -460,7 +457,6 @@ release:
     if (res && ret == EZP2019_NO_ERROR)
     {
         ret = EZP2019_LIBUSB_ERROR;
-        fprintf(stderr, "Error while releasing interface: %s\n", libusb_strerror(res));
     }
 
     libusb_close(dev.handle);
@@ -482,15 +478,13 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
     res = ezp2019_connected_ic(handle, &chip_id);
     if (res)
     {
-        fprintf(stderr, "Error while getting connected IC: %s\n", ezp2019_error_string(res));
         return res;
     }
 
     const Chip *chip = ezp2019_find_ic_by_id(chip_id);
     if (!chip)
     {
-        fprintf(stderr, "Unknown chip ID: 0x%08X\n", chip_id);
-        return EZP2019_COMMAND_ERROR;
+        return EZP2019_UNKNOWN_CHIP;
     }
 
     size_t size = chip->size;
@@ -508,7 +502,6 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
     if (res)
     {
         ret = res;
-        fprintf(stderr, "Error while sending read setup command: %s\n", ezp2019_error_string(res));
         goto release;
     }
 
@@ -522,7 +515,6 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
     if (res)
     {
         ret = res;
-        fprintf(stderr, "Error while sending read trigger command: %s\n", ezp2019_error_string(res));
         goto release;
     }
 
@@ -530,7 +522,7 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
     size_t read_chunk = (pagesize < EZP2019_PACKET_SIZE) ? EZP2019_PACKET_SIZE : pagesize;
     size_t chunk_buf_size = ((read_chunk > 4096 ? read_chunk : 4096) + (EZP2019_PACKET_SIZE - 1)) & ~(size_t)(EZP2019_PACKET_SIZE - 1);
     uint8_t *data = malloc(chunk_buf_size);
-    if (!data) { ret = EZP2019_LIBUSB_ERROR; goto release; }
+    if (!data) { ret = EZP2019_OUT_OF_MEMORY; goto release; }
 
     for (size_t offset = 0; offset < size; )
     {
@@ -558,7 +550,6 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
         if (res)
         {
             ret = EZP2019_LIBUSB_ERROR;
-            fprintf(stderr, "Error while reading IC: %s\n", libusb_strerror(res));
             free(data);
             goto release;
         }
@@ -566,7 +557,6 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
         if (readed <= 0)
         {
             ret = EZP2019_LIBUSB_ERROR;
-            fprintf(stderr, "Error: Not all bytes read\n");
             free(data);
             goto release;
         }
@@ -578,16 +568,24 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
             ssize_t w = write(fd, data + written_total, bytes_to_write - written_total);
             if (w < 0)
             {
-                if (errno == EINTR) continue;
-                ret = EZP2019_LIBUSB_ERROR;
-                fprintf(stderr, "Error while writing IC to file descriptor: %s\n", strerror(errno));
+                if (errno == EINTR)
+                {
+                    if (abort && *abort)
+                    {
+                        ret = EZP2019_ABORTED;
+                        free(data);
+                        goto release;
+                    }
+                    continue;
+                }
+                ret = EZP2019_IO_ERROR;
                 free(data);
                 goto release;
             }
             if (w == 0)
             {
-                ret = EZP2019_LIBUSB_ERROR;
-                fprintf(stderr, "Error while writing IC to file descriptor: short write\n");
+                errno = EIO;
+                ret = EZP2019_IO_ERROR;
                 free(data);
                 goto release;
             }
@@ -599,16 +597,22 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
     free(data);
 
 release:
+    ;
+    int saved_errno = (ret == EZP2019_IO_ERROR || ret == EZP2019_OUT_OF_MEMORY) ? errno : 0;
+
     ezp2019_reset_device(&dev);
 
     res = libusb_release_interface(dev.handle, 0);
     if (res && ret == EZP2019_NO_ERROR)
     {
         ret = EZP2019_LIBUSB_ERROR;
-        fprintf(stderr, "Error while releasing interface: %s\n", libusb_strerror(res));
     }
 
     libusb_close(dev.handle);
+    if (saved_errno != 0)
+    {
+        errno = saved_errno;
+    }
     return ret;
 }
 
@@ -626,7 +630,7 @@ int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *
     if (res) return res;
 
     const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip) return EZP2019_COMMAND_ERROR;
+    if (!chip) return EZP2019_UNKNOWN_CHIP;
 
     size_t size = chip->size;
 
@@ -645,14 +649,14 @@ int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *
         if (res) { ret = res; goto release; }
     }
 
-    res = ezp2019_trigger_transfer(&dev, 0, false); 
-    if (res) { fprintf(stderr, "ezp2019_trigger_transfer failed with %d\n", res); ret = EZP2019_LIBUSB_ERROR; goto release; }
+    res = ezp2019_trigger_transfer(&dev, 0, false);
+    if (res) { ret = res; goto release; }
 
     size_t pagesize = chip->pagesize ? chip->pagesize : EZP2019_READ_SIZE;
     size_t write_chunk = (pagesize < 0x40) ? 0x40 : pagesize;
     size_t chunk_buf_size = write_chunk > 4096 ? write_chunk : 4096;
     uint8_t *data = malloc(chunk_buf_size);
-    if (!data) { ret = EZP2019_LIBUSB_ERROR; goto release; }
+    if (!data) { ret = EZP2019_OUT_OF_MEMORY; goto release; }
 
     for (size_t offset = 0; offset < size; offset += write_chunk)
     {
@@ -666,8 +670,14 @@ int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *
             ssize_t n = read(fd, data + read_total, file_wanted - read_total);
             if (n < 0)
             {
-                if (errno == EINTR) continue;
-                break;
+                if (errno == EINTR)
+                {
+                    if (abort && *abort) { ret = EZP2019_ABORTED; free(data); goto release; }
+                    continue;
+                }
+                ret = EZP2019_IO_ERROR;
+                free(data);
+                goto release;
             }
             if (n == 0) break;
             read_total += (size_t)n;
@@ -675,7 +685,7 @@ int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *
         
         int written = 0;
         res = libusb_bulk_transfer(dev.handle, dev.ep_data_out, data, (int)write_chunk, &written, 5000);
-        if (res) { fprintf(stderr, "libusb_bulk_transfer loop failed at offset %zu with res %d (%s)\n", offset, res, libusb_strerror(res)); ret = EZP2019_LIBUSB_ERROR; free(data); goto release; }
+        if (res) { ret = EZP2019_LIBUSB_ERROR; free(data); goto release; }
         size_t progress = offset + (size_t)written;
         if (progress > size) progress = size;
         if (callback) callback(progress, size, context);
@@ -688,16 +698,22 @@ int ezp2019_write_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *
     }
 
 release:
+    ;
+    int saved_errno = (ret == EZP2019_IO_ERROR || ret == EZP2019_OUT_OF_MEMORY) ? errno : 0;
+
     ezp2019_reset_device(&dev);
 
     res = libusb_release_interface(dev.handle, 0);
     if (res && ret == EZP2019_NO_ERROR)
     {
         ret = EZP2019_LIBUSB_ERROR;
-        fprintf(stderr, "Error while releasing interface: %s\n", libusb_strerror(res));
     }
 
     libusb_close(dev.handle);
+    if (saved_errno != 0)
+    {
+        errno = saved_errno;
+    }
     return ret;
 }
 
@@ -716,7 +732,7 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
     if (res) return res;
 
     const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip) return EZP2019_COMMAND_ERROR;
+    if (!chip) return EZP2019_UNKNOWN_CHIP;
 
     size_t size = chip->size;
 
@@ -736,14 +752,14 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
     }
 
     res = ezp2019_trigger_transfer(&dev, 0, true);
-    if (res) { ret = EZP2019_LIBUSB_ERROR; goto release; }
+    if (res) { ret = res; goto release; }
 
     size_t pagesize = chip->pagesize ? chip->pagesize : EZP2019_READ_SIZE;
     size_t read_chunk = (pagesize < EZP2019_PACKET_SIZE) ? EZP2019_PACKET_SIZE : pagesize;
     size_t chunk_buf_size = ((read_chunk > 4096 ? read_chunk : 4096) + (EZP2019_PACKET_SIZE - 1)) & ~(size_t)(EZP2019_PACKET_SIZE - 1);
     uint8_t *ic_data = malloc(chunk_buf_size);
     uint8_t *file_data = malloc(chunk_buf_size);
-    if (!ic_data || !file_data) { free(ic_data); free(file_data); ret = EZP2019_LIBUSB_ERROR; goto release; }
+    if (!ic_data || !file_data) { free(ic_data); free(file_data); ret = EZP2019_OUT_OF_MEMORY; goto release; }
 
     for (size_t offset = 0; offset < size; )
     {
@@ -773,8 +789,7 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
                     if (abort && *abort) { ret = EZP2019_ABORTED; free(ic_data); free(file_data); goto release; }
                     continue;
                 }
-                ret = EZP2019_LIBUSB_ERROR;
-                fprintf(stderr, "Error while reading from file descriptor: %s\n", strerror(errno));
+                ret = EZP2019_IO_ERROR;
                 free(ic_data);
                 free(file_data);
                 goto release;
@@ -795,16 +810,22 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
     free(file_data);
 
 release:
+    ;
+    int saved_errno = (ret == EZP2019_IO_ERROR || ret == EZP2019_OUT_OF_MEMORY) ? errno : 0;
+
     ezp2019_reset_device(&dev);
 
     res = libusb_release_interface(dev.handle, 0);
     if (res && ret == EZP2019_NO_ERROR)
     {
         ret = EZP2019_LIBUSB_ERROR;
-        fprintf(stderr, "Error while releasing interface: %s\n", libusb_strerror(res));
     }
 
     libusb_close(dev.handle);
+    if (saved_errno != 0)
+    {
+        errno = saved_errno;
+    }
     return ret;
 }
 
@@ -821,7 +842,7 @@ int ezp2019_erase_ic(ezp2019 handle, const volatile bool *abort)
     if (res) return res;
 
     const Chip *chip = ezp2019_find_ic_by_id(chip_id);
-    if (!chip) return EZP2019_COMMAND_ERROR;
+    if (!chip) return EZP2019_UNKNOWN_CHIP;
 
     ret = ezp2019_open_claimed(handle, &dev);
     if (ret != EZP2019_NO_ERROR) return ret;
@@ -878,7 +899,6 @@ release:
     if (res && ret == EZP2019_NO_ERROR)
     {
         ret = EZP2019_LIBUSB_ERROR;
-        fprintf(stderr, "Error while releasing interface: %s\n", libusb_strerror(res));
     }
 
     libusb_close(dev.handle);
@@ -898,6 +918,9 @@ const char *ezp2019_error_string(int error)
         case EZP2019_ABORTED: return "Aborted";
         case EZP2019_NOT_IMPLEMENTED: return "Not implemented";
         case EZP2019_NO_CHIP: return "No chip detected";
+        case EZP2019_UNKNOWN_CHIP: return "Unknown chip";
+        case EZP2019_IO_ERROR: return "I/O error";
+        case EZP2019_OUT_OF_MEMORY: return "Out of memory";
         default: return "Unknown error";
     }
 }
