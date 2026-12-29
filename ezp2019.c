@@ -541,7 +541,8 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
     }
 
     size_t pagesize = chip->pagesize ? chip->pagesize : EZP2019_READ_SIZE;
-    size_t chunk_buf_size = ((pagesize > 4096 ? pagesize : 4096) + 511) & ~(size_t)511;
+    size_t read_chunk = (pagesize < EZP2019_PACKET_SIZE) ? EZP2019_PACKET_SIZE : pagesize;
+    size_t chunk_buf_size = ((read_chunk > 4096 ? read_chunk : 4096) + (EZP2019_PACKET_SIZE - 1)) & ~(size_t)(EZP2019_PACKET_SIZE - 1);
     uint8_t *data = malloc(chunk_buf_size);
     if (!data) { ret = EZP2019_LIBUSB_ERROR; goto release; }
 
@@ -557,8 +558,10 @@ int ezp2019_read_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void *c
         memset(data, 0, chunk_buf_size);
         int readed = 0;
         size_t remaining = size - offset;
-        size_t chunk = (remaining < pagesize) ? remaining : pagesize;
-        size_t transfer_size = (chunk < 512) ? 512 : ((chunk + 511) & ~(size_t)511);
+        size_t chunk = (remaining < read_chunk) ? remaining : read_chunk;
+        size_t transfer_size = (chunk < EZP2019_PACKET_SIZE)
+            ? EZP2019_PACKET_SIZE
+            : ((chunk + (EZP2019_PACKET_SIZE - 1)) & ~(size_t)(EZP2019_PACKET_SIZE - 1));
 
         if (callback)
         {
@@ -750,7 +753,8 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
     if (res) { ret = EZP2019_LIBUSB_ERROR; goto release; }
 
     size_t pagesize = chip->pagesize ? chip->pagesize : EZP2019_READ_SIZE;
-    size_t chunk_buf_size = ((pagesize > 4096 ? pagesize : 4096) + 511) & ~(size_t)511;
+    size_t read_chunk = (pagesize < EZP2019_PACKET_SIZE) ? EZP2019_PACKET_SIZE : pagesize;
+    size_t chunk_buf_size = ((read_chunk > 4096 ? read_chunk : 4096) + (EZP2019_PACKET_SIZE - 1)) & ~(size_t)(EZP2019_PACKET_SIZE - 1);
     uint8_t *ic_data = malloc(chunk_buf_size);
     uint8_t *file_data = malloc(chunk_buf_size);
     if (!ic_data || !file_data) { free(ic_data); free(file_data); ret = EZP2019_LIBUSB_ERROR; goto release; }
@@ -763,8 +767,10 @@ int ezp2019_verify_ic(ezp2019 handle, int fd, ezp2019_callback_t callback, void 
         memset(file_data, 0, chunk_buf_size);
         int readed = 0;
         size_t remaining = size - offset;
-        size_t chunk = (remaining < pagesize) ? remaining : pagesize;
-        size_t transfer_size = (chunk < 512) ? 512 : ((chunk + 511) & ~(size_t)511);
+        size_t chunk = (remaining < read_chunk) ? remaining : read_chunk;
+        size_t transfer_size = (chunk < EZP2019_PACKET_SIZE)
+            ? EZP2019_PACKET_SIZE
+            : ((chunk + (EZP2019_PACKET_SIZE - 1)) & ~(size_t)(EZP2019_PACKET_SIZE - 1));
         
         res = libusb_bulk_transfer(dev.handle, dev.ep_in, ic_data, (int)transfer_size, &readed, 5000);
         if (res || readed <= 0) { ret = EZP2019_LIBUSB_ERROR; free(ic_data); free(file_data); goto release; }
