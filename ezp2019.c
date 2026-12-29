@@ -131,10 +131,14 @@ static void prepare_command_packet(uint8_t packet[EZP2019_PACKET_SIZE], uint8_t 
 {
     memset(packet, 0, EZP2019_PACKET_SIZE);
     packet[1] = command_id;
-    
+
     if (chip)
     {
-        packet[2] = chip->proto_enum_cfg & 0xFF;
+        uint8_t proto = chip->proto_enum_cfg & 0xFF;
+        uint8_t voltage_flag = (chip->flags >> 24) & 0xFF;
+        uint8_t speed = EZP_SPEED_12MHZ;
+
+        packet[2] = proto;
         packet[3] = (chip->proto_enum_cfg >> 8) & 0xFF;
 
         put_u16(&packet[4], chip->pagesize, needs_bswap);
@@ -142,7 +146,20 @@ static void prepare_command_packet(uint8_t packet[EZP2019_PACKET_SIZE], uint8_t 
         put_u32(&packet[8], chip->size, needs_bswap);
         put_u32(&packet[12], chip->chip_id, needs_bswap);
 
-        packet[28] = (chip->flags >> 24) & 0xFF;
+        if (command_id == EZP_CMD_CONNECT || proto == EZP_PROTO_SPI_FLASH)
+        {
+            packet[16] = speed;
+        }
+        else if (proto == EZP_PROTO_25_EEPROM)
+        {
+            packet[16] = (uint8_t)((speed << 4) + voltage_flag);
+        }
+        else
+        {
+            packet[16] = voltage_flag;
+        }
+
+        packet[28] = voltage_flag;
     }
 }
 

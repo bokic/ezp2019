@@ -136,6 +136,13 @@ def generate_header(input_bin, output_header):
         f.write("#define EZP_ERASE_CHIP           0x00\n")
         f.write("#define EZP_ERASE_SECTOR         0x01\n\n")
 
+        f.write("#define EZP_SPEED_12MHZ          0x00\n")
+        f.write("#define EZP_SPEED_6MHZ           0x01\n")
+        f.write("#define EZP_SPEED_3MHZ           0x02\n")
+        f.write("#define EZP_SPEED_1_5MHZ         0x03\n")
+        f.write("#define EZP_SPEED_750KHZ         0x04\n")
+        f.write("#define EZP_SPEED_375KHZ         0x05\n\n")
+
         f.write("typedef enum {\n")
         f.write("    CHIP_ID_UNKNOWN = 0,\n")
         seen_enums = set()
