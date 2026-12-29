@@ -4,7 +4,7 @@ Docker image: `docker pull bokic78/ezp2019`
 
 ![EZP2019 USB Programmer](img/ezp2019.jpg)
 
-A Linux-based driver and command-line utility for the **EZP2019 / EZP2019+ High-Speed USB Programmer**. This project provides an open-source alternative to the proprietary Windows software, allowing users to interact with various memory chips (EEPROM, SPI Flash) directly from the Linux terminal.
+A Linux-based driver and command-line utility for the **EZP2019 / EZP2019+ / EZP2023+ High-Speed USB Programmer**. This project provides an open-source alternative to the proprietary Windows software, allowing users to interact with various memory chips (EEPROM, SPI Flash) directly from the Linux terminal.
 
 
 ## Features
@@ -16,9 +16,9 @@ A Linux-based driver and command-line utility for the **EZP2019 / EZP2019+ High-
 
 ## Supported Hardware
 
-- **Device**: EZP2019 / EZP2019+ USB Programmer
+- **Device**: EZP2019 / EZP2019+ / EZP2023+ USB Programmer
 - **USB VID**: `0x1fc8`
-- **USB PID**: `0x310b`, `0x310c`
+- **USB PID**: `0x310b`, `0x310c`, `0x310d`
 
 ## Installation
 

@@ -11,29 +11,90 @@
 #include <stdlib.h>
 
 
-#define EZP2019_VID 0x1fc8
-#define EZP2019_PID 0x310b
-#define EZP2019_PLUS_PID 0x310c
+#define EZP2019_VID          0x1fc8
+#define EZP2019_PID          0x310b
+#define EZP2019_PLUS_PID     0x310c
+#define EZP2023_PLUS_PID     0x310d
+#define EZP2019_MANUFACTURER "www.zhifengsoft.com"
 
 static const uint16_t ezp2019_pids[] = {
     EZP2019_PID,
     EZP2019_PLUS_PID,
+    EZP2023_PLUS_PID,
 };
 
-/* Open the first connected EZP2019/EZP2019+ device, preserving EACCES on permission errors. */
-static libusb_device_handle *ezp2019_open_device(libusb_context *handle)
+static bool ezp2019_pid_supported(uint16_t pid)
 {
     for (size_t i = 0; i < sizeof(ezp2019_pids) / sizeof(ezp2019_pids[0]); i++)
     {
-        errno = 0;
-        libusb_device_handle *dev = libusb_open_device_with_vid_pid(handle, EZP2019_VID, ezp2019_pids[i]);
-        if (dev || errno == EACCES)
+        if (ezp2019_pids[i] == pid)
         {
-            return dev;
+            return true;
         }
     }
+    return false;
+}
 
-    return NULL;
+/* Open the first connected EZP2019/EZP2019+/EZP2023+ device, reporting permission errors. */
+static libusb_device_handle *ezp2019_open_device(libusb_context *handle, bool *permission_denied)
+{
+    if (permission_denied)
+    {
+        *permission_denied = false;
+    }
+
+    libusb_device **list = NULL;
+    ssize_t count = libusb_get_device_list(handle, &list);
+    if (count < 0 || !list)
+    {
+        return NULL;
+    }
+
+    libusb_device_handle *result = NULL;
+    for (ssize_t i = 0; i < count; i++)
+    {
+        struct libusb_device_descriptor desc;
+        if (libusb_get_device_descriptor(list[i], &desc) != 0)
+        {
+            continue;
+        }
+        if (desc.idVendor != EZP2019_VID || !ezp2019_pid_supported(desc.idProduct))
+        {
+            continue;
+        }
+
+        libusb_device_handle *dev = NULL;
+        int res = libusb_open(list[i], &dev);
+        if (res == LIBUSB_ERROR_ACCESS)
+        {
+            if (permission_denied)
+            {
+                *permission_denied = true;
+            }
+            continue;
+        }
+        if (res != 0 || !dev)
+        {
+            continue;
+        }
+
+        if (desc.iManufacturer != 0)
+        {
+            unsigned char manuf[256] = {0};
+            int len = libusb_get_string_descriptor_ascii(dev, desc.iManufacturer, manuf, sizeof(manuf));
+            if (len > 0 && strcmp((const char *)manuf, EZP2019_MANUFACTURER) != 0)
+            {
+                libusb_close(dev);
+                continue;
+            }
+        }
+
+        result = dev;
+        break;
+    }
+
+    libusb_free_device_list(list, 1);
+    return result;
 }
 
 #define EZP2019_PACKET_SIZE 0x40
@@ -300,21 +361,21 @@ int ezp2019_is_connected(ezp2019 handle, bool *connected)
 {
     libusb_device_handle *dev = NULL;
 
+    bool permission_denied = false;
+
     if (handle == NULL || connected == NULL)
     {
         return EZP2019_INVALID_ARGUMENT;
     }
 
-    errno = 0;
-
-    dev = ezp2019_open_device(handle);
+    dev = ezp2019_open_device(handle, &permission_denied);
     if (dev)
     {
         libusb_close(dev); dev = NULL;
 
         *connected = true;
     }
-    else if (errno == EACCES)
+    else if (permission_denied)
     {
         *connected = true;
     }
@@ -328,11 +389,12 @@ int ezp2019_is_connected(ezp2019 handle, bool *connected)
 
 static int ezp2019_open_claimed(ezp2019 handle, ezp2019_dev_t *dev)
 {
+    bool permission_denied = false;
     memset(dev, 0, sizeof(*dev));
-    dev->handle = ezp2019_open_device(handle);
+    dev->handle = ezp2019_open_device(handle, &permission_denied);
     if (!dev->handle)
     {
-        return (errno == EACCES) ? EZP2019_LIBUSB_PERMISSION_DENIED : EZP2019_NOT_CONNECTED;
+        return permission_denied ? EZP2019_LIBUSB_PERMISSION_DENIED : EZP2019_NOT_CONNECTED;
     }
 
     libusb_set_auto_detach_kernel_driver(dev->handle, 1);
